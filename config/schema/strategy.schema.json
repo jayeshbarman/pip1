@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Strategy baseline configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["strategy"],
+  "properties": {
+    "strategy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name", "symbol", "version", "timeframe", "timezone",
+        "trade_1", "trade_2", "execution"
+      ],
+      "properties": {
+        "name": { "type": "string" },
+        "symbol": { "type": "string" },
+        "version": { "type": "string" },
+        "timeframe": { "type": "string" },
+        "timezone": { "type": "string" },
+        "trade_1": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabled", "breakout_confirmation", "ema200_filter",
+            "rsi_divergence_filter"
+          ],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "breakout_confirmation": { "type": "string" },
+            "ema200_filter": { "type": "boolean" },
+            "rsi_divergence_filter": { "type": "boolean" }
+          }
+        },
+        "trade_2": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabled", "entry_mode", "golden_zone_low", "golden_zone_high",
+            "entry_level", "require_rejection",
+            "minimum_rejection_wick_percent", "require_rsi_divergence",
+            "ema_filter", "maximum_recovery_entries"
+          ],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "entry_mode": { "type": "string" },
+            "golden_zone_low": { "type": "number", "minimum": 0, "maximum": 1 },
+            "golden_zone_high": { "type": "number", "minimum": 0, "maximum": 1 },
+            "entry_level": { "type": "number", "minimum": 0, "maximum": 1 },
+            "require_rejection": { "type": "boolean" },
+            "minimum_rejection_wick_percent": {
+              "type": "number", "minimum": 0, "maximum": 100
+            },
+            "require_rsi_divergence": { "type": "boolean" },
+            "ema_filter": { "type": "boolean" },
+            "maximum_recovery_entries": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "execution": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "platform", "executor", "supervisor", "live_trading",
+            "max_concurrent_setups"
+          ],
+          "properties": {
+            "platform": { "type": "string" },
+            "executor": { "type": "string" },
+            "supervisor": { "type": "string" },
+            "live_trading": { "type": "boolean" },
+            "max_concurrent_setups": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    }
+  }
+}
