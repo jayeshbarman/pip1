@@ -64,5 +64,22 @@ def test_register_quotes_every_spec_open_item_verbatim():
 
 def test_every_register_entry_has_exactly_one_status():
     entries = _text().split("\n## ")[1:]
-    assert len(entries) == 9
+    assert len(entries) == 10
     assert [e.split("\n")[0] for e in entries if e.count("Status:") != 1] == []
+
+
+def test_item_10_records_the_same_bar_cancel_as_unverified():
+    entry = _entry(10)
+    needed = ("unverified", "TradingView", "Phase 2", "Golden zone confirmed", "**Status:** open")
+    assert [n for n in needed if n not in entry] == []
+
+
+def test_timeframe_items_say_what_is_needed_to_close_them():
+    assert [n for n in (5, 6) if "**Needed to close:**" not in _entry(n)] == []
+
+
+def test_register_points_at_the_current_audit_sections():
+    # In the audit, inputs are section 2 and calculation blocks section 4.
+    text = " ".join(_text().split())
+    assert "Pine audit §1 (G" not in text and "Pine audit §1, G" not in text
+    assert "§3 (session/range tracking)" not in text

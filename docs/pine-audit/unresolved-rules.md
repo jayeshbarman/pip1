@@ -6,7 +6,8 @@ phase may silently assume an answer — each must be explicitly closed
 behavior it gates ships. Items 1–8 are verbatim from the design doc's
 "Open items this phase must register but not resolve" (itself verbatim
 from the master spec, §3). Item 9 was surfaced empirically while
-building Task 5/6's challenge-schedule recomputation.
+building Task 5/6's challenge-schedule recomputation. Item 10 was raised by
+the Phase 1 final review.
 
 ## 1. Risk interpretation
 
@@ -22,7 +23,7 @@ building Task 5/6's challenge-schedule recomputation.
   not conflate the spreadsheet's display-only 30% target with an actual
   stop-distance-based risk calculation.
 - **Status:** open
-- **Related spec section:** master spec §3.2; Pine audit §1 (G8 — Risk
+- **Related spec section:** master spec §3.2; Pine audit §2 (G8 — Risk
   and daily limits).
 
 ## 2. First level discrepancy
@@ -76,13 +77,22 @@ building Task 5/6's challenge-schedule recomputation.
 - **Why unresolved:** The Pine source's own comments (and `t2Entry`'s
   tooltip) suggest the 1-minute chart to match the original video, while
   `bkTfMin` defaults to 5 for the breakout candle — Phase 1's audit
-  recorded both defaults (Pine audit §1, G1/G9) without picking one for
+  recorded both defaults (Pine audit §2, G1/G9) without picking one for
   live execution.
 - **Impact:** Blocks Phase 2/3 (PineTS and native MQL5 engines) — both
   independent re-implementations must agree on which timeframe drives
   Trade 2's confirmed-close check.
+- **Needed to close:** the script has one data stream, the chart's (it makes
+  no `request.` calls), so Trade 2 confirms on chart candles. Confirming on
+  1m means running the whole chart on 1m, which also changes EMA 200, both
+  RSIs, divergence, swing strength (10 bars is 10 minutes on 1m and 50 on
+  5m, which moves fib 1 and the golden zone), exit checks and trailing. A
+  separate 1m stream with 5m indicators would change the source. From the
+  owner: (a) 1m or 5m chart for Trade 2 confirmation; (b) the chart
+  timeframe, Trade 2 entry mode, symbol and data feed, date range and Bar
+  Magnifier setting behind the spec §1.1 backtest (33 trades).
 - **Status:** open
-- **Related spec section:** master spec §3; Pine audit §1 (G1, G9).
+- **Related spec section:** master spec §3; Pine audit §2 (G1, G9).
 
 ## 6. Pine source defaults
 
@@ -96,8 +106,15 @@ building Task 5/6's challenge-schedule recomputation.
 - **Impact:** Blocks Phase 2/3/7 — an automated system has no chart to
   "run on"; the equivalent bar-source timeframe for both engines and the
   EA must be pinned explicitly.
+- **Needed to close:** from the owner: (a) whether the baseline's
+  `timeframe: "5m"` means the chart timeframe or the breakout candle
+  (`bkTfMin`), which are independent; (b) that the breakout candle stays 5
+  minutes (spec §2.4); (c) the chart timeframe. It must divide `bkTfMin`
+  (source line 57): on a 15m chart the breakout is checked on 15m closes.
+  Evidence, not a decision: source lines 35 and 153 recommend 1m to match
+  the video; the spec §1.1 backtest and the baseline config say 5m.
 - **Status:** open
-- **Related spec section:** Pine audit §1 (G1 — `bkTfMin`), §3 (session/range tracking).
+- **Related spec section:** Pine audit §2 (G1 — `bkTfMin`), §4 (session/range tracking).
 
 ## 7. Execution signal authority
 
@@ -156,3 +173,54 @@ building Task 5/6's challenge-schedule recomputation.
   a model for computing any other level's risk money.
 - **Status:** open
 - **Related spec section:** master spec §3.2; `scripts/recompute_schedule.py`; `config/challenge.schedule.observed.json`.
+
+## 10. Same-bar cancel of the confirmed-close Trade 2 order
+
+- **Description:** unverified, but TradingView's documentation suggests it is
+  likely: in confirmed-close mode (the baseline) the Strategy Tester may
+  never receive Trade 2.
+- **Evidence in the frozen source:** on a confirmed fill, line 609 calls
+  `strategy.entry("Zone Buy"/"Zone Sell")` with no price (a market order).
+  In the same execution, lines 854–855 call `strategy.cancel("Zone Buy")`
+  and `strategy.cancel("Zone Sell")`, because the condition at line 846
+  includes `not confMode`.
+- **Documented behaviour:** the Strategies page
+  (https://www.tradingview.com/pine-script-docs/concepts/strategies/) says
+  "The strategy.cancel() and strategy.cancel_all() commands can cancel
+  orders of any type, including market orders." and "either command can
+  cancel a market order only if its call occurs on the same script execution
+  as the order placement command."
+- **Why unresolved:** nothing has been run on TradingView. The quotes are
+  from the v6 docs and the script is `//@version=5`; the `strategy.cancel`
+  reference page did not render; and the docs do not say whether a
+  `process_orders_on_close` fill can happen before a later command in the
+  same execution.
+- **If true:** the tester has no Trade 2, but still gets Trade 1's widened
+  stop (lines 814–816) and its reduced after-Trade-2 target (lines 596–598),
+  both sent at line 862. Trade 1's tester result would then be distorted as
+  well. The script's own table is unaffected.
+- **Required test (Phase 2, before any engine copies this behaviour):**
+  1. Add the frozen script, unchanged, to an EURUSD chart and set "Trade 2
+     entry" to "Confirmed close in zone".
+  2. Choose a date range where the chart shows "2ND" markers (Trade 2 taken).
+  3. In Strategy Tester, List of Trades, count the entries whose signal is
+     "Golden zone confirmed" and compare with the number of markers. None
+     while markers exist confirms the drop.
+  4. To isolate the mechanism, run this separate probe script:
+
+     ```pine
+     //@version=5
+     strategy("probe: same-bar cancel", overlay=true, process_orders_on_close=true, pyramiding=2)
+     if bar_index == last_bar_index - 20
+         strategy.entry("Control", strategy.long, qty=1)
+         strategy.entry("Cancelled", strategy.long, qty=1)
+         strategy.cancel("Cancelled")
+     ```
+
+     If the documentation holds, only "Control" appears in List of Trades.
+- **Impact:** Blocks Phase 2 (TradingView validation): it decides whether the
+  Strategy Tester can be the reference for Trade 2 (decision 20). Any fix
+  changes the frozen source and needs the owner's approval and a new
+  checksum.
+- **Status:** open
+- **Related spec section:** master spec §2.6; Pine audit §5 and §6.

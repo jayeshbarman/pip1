@@ -48,3 +48,29 @@ without the project owner's explicit sign-off.
 19. **Live trading default: Disabled.** No component may place a real
     broker order until the project owner explicitly approves live trading
     (§2.14 safety requirements).
+
+## Decisions added after Phase 1
+
+Recorded 2026-12-17 on the project owner's instruction. Entries 1–19 are
+unchanged.
+
+20. **TradingView Strategy Tester is the primary execution-performance
+    reference** for parity testing. The script's internal trade table is the
+    secondary diagnostic reference. Spec §2.6 still applies: matching total
+    profit alone is not parity. Expected differences between the two, none of
+    which may be changed silently:
+    - Costs: the table deducts `spreadPips + commPips` (1.0 pip by default).
+      The script sets commission 0 and no slippage, so the tester charges
+      nothing until its Properties are set.
+    - Coverage: the tester gets only breakouts that pass the enabled filters,
+      and Trade 1 only while the tester holds no position (line 766).
+    - Stop and target in one bar: the table counts the stop; the tester
+      follows its assumed price path through the bar.
+    - On Trade 2's fill bar the table ignores take-profit.
+    - **Open:** in confirmed-close mode the tester may receive no Trade 2
+      (register item 10). Until that is tested, this decision cannot be
+      applied to Trade 2 in the baseline mode.
+21. **A TradingView validation stage comes before the PineTS
+    implementation**, on branch `phase-2-tradingview-validation`. Read here as
+    the first part of spec §2.15's Phase 2, so later phase numbers do not
+    change (to be confirmed by the owner).

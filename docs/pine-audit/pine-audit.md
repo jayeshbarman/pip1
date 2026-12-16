@@ -426,3 +426,8 @@ Trade 2's confirmed-close entry (line 609–610) uses
     inputs it explicitly cares about must override `t2Entry` too, or it
     will silently run in limit-in-zone mode instead of the intended
     confirmed-close mode.
+
+**Same-execution cancel in confirmed-close mode (unverified).** The `else`
+branch at lines 854–855 cancels "Zone Buy" / "Zone Sell" in the same
+execution that submits the confirmed-close market entry at line 609. The
+effect on the Strategy Tester is untested: register item 10.

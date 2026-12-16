@@ -27,3 +27,10 @@ def test_overview_doc_lists_all_eight_components():
     ]
     missing = [c for c in components if c.lower() not in text.lower()]
     assert missing == []
+
+
+def test_decisions_doc_records_the_parity_reference():
+    text = " ".join(_read("docs/architecture/decisions.md").split())
+    assert "Strategy Tester is the primary execution-performance reference" in text
+    assert "secondary diagnostic reference" in text
+    assert "register item 10" in text
