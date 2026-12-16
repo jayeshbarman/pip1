@@ -39,10 +39,28 @@ def test_recompute_level_profit_goal_and_ending_balance():
 def test_recomputed_schedule_matches_observed_ending_balances():
     observed = _load_observed()
     recomputed = recompute_schedule(Decimal("50.00"), Decimal("0.30"), 20, 30)
+    assert len(observed) == len(recomputed) == 30
     for obs, calc in zip(observed, recomputed):
         assert Decimal(obs["ending_balance"]) == calc["ending_balance"], (
             f"Level {obs['level']}: observed {obs['ending_balance']} "
             f"!= recomputed {calc['ending_balance']}"
+        )
+
+
+def test_recomputed_schedule_matches_observed_profit_goal_and_lot_size():
+    # ending_balance alone can't catch a tampered or mis-derived profit_goal
+    # or lot_size (e.g. ending_balance right, lot_size wrong) — compare both.
+    observed = _load_observed()
+    recomputed = recompute_schedule(Decimal("50.00"), Decimal("0.30"), 20, 30)
+    assert len(observed) == len(recomputed) == 30
+    for obs, calc in zip(observed, recomputed):
+        assert Decimal(obs["profit_goal"]) == calc["profit_goal"], (
+            f"Level {obs['level']}: profit_goal observed {obs['profit_goal']} "
+            f"!= recomputed {calc['profit_goal']}"
+        )
+        assert Decimal(obs["lot_size"]) == calc["lot_size"], (
+            f"Level {obs['level']}: lot_size observed {obs['lot_size']} "
+            f"!= recomputed {calc['lot_size']}"
         )
 
 
@@ -66,5 +84,49 @@ def test_schedule_schema_rejects_wrong_level_count():
     with open(os.path.join(ROOT, "config/challenge.schedule.observed.json")) as f:
         config = json.load(f)
     config["levels"] = config["levels"][:29]  # drop one level: must be exactly 30
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(config, schema)
+
+
+def test_schedule_schema_rejects_missing_required_field():
+    import jsonschema
+    with open(os.path.join(ROOT, "config/schema/challenge_schedule.schema.json")) as f:
+        schema = json.load(f)
+    with open(os.path.join(ROOT, "config/challenge.schedule.observed.json")) as f:
+        config = json.load(f)
+    del config["levels"][0]["ending_balance"]
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(config, schema)
+
+
+def test_schedule_schema_rejects_wrong_type_for_pips():
+    import jsonschema
+    with open(os.path.join(ROOT, "config/schema/challenge_schedule.schema.json")) as f:
+        schema = json.load(f)
+    with open(os.path.join(ROOT, "config/challenge.schedule.observed.json")) as f:
+        config = json.load(f)
+    config["levels"][0]["pips"] = "20"
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(config, schema)
+
+
+def test_schedule_schema_rejects_non_decimal_money_string():
+    import jsonschema
+    with open(os.path.join(ROOT, "config/schema/challenge_schedule.schema.json")) as f:
+        schema = json.load(f)
+    with open(os.path.join(ROOT, "config/challenge.schedule.observed.json")) as f:
+        config = json.load(f)
+    config["levels"][0]["starting_balance"] = "fifty dollars"
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(config, schema)
+
+
+def test_schedule_schema_rejects_malformed_risk_percent():
+    import jsonschema
+    with open(os.path.join(ROOT, "config/schema/challenge_schedule.schema.json")) as f:
+        schema = json.load(f)
+    with open(os.path.join(ROOT, "config/challenge.schedule.observed.json")) as f:
+        config = json.load(f)
+    config["levels"][0]["risk_percent"] = "banana"
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate(config, schema)

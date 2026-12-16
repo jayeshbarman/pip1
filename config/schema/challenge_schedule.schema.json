@@ -18,13 +18,13 @@
         ],
         "properties": {
           "level": { "type": "integer", "minimum": 1, "maximum": 30 },
-          "starting_balance": { "type": "string" },
-          "risk_percent": { "type": "string" },
-          "risk_money": { "type": "string" },
-          "profit_goal": { "type": "string" },
+          "starting_balance": { "type": "string", "pattern": "^\\d+\\.\\d{2}$" },
+          "risk_percent": { "type": "string", "pattern": "^\\d+%$" },
+          "risk_money": { "type": "string", "pattern": "^\\d+\\.\\d{2}$" },
+          "profit_goal": { "type": "string", "pattern": "^\\d+\\.\\d{2}$" },
           "pips": { "type": "integer", "minimum": 1 },
-          "lot_size": { "type": "string" },
-          "ending_balance": { "type": "string" }
+          "lot_size": { "type": "string", "pattern": "^\\d+\\.\\d{2}$" },
+          "ending_balance": { "type": "string", "pattern": "^\\d+\\.\\d{2}$" }
         }
       }
     }

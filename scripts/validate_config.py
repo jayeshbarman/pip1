@@ -1,28 +1,29 @@
+import argparse
 import json
 import os
 import sys
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 import jsonschema
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from recompute_schedule import recompute_schedule
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Spec §2.9: the challenge schedule's reference lot-size column assumes a
 # flat 20-pip move per level; it is not derived from the strategy config.
 SCHEDULE_PIPS_ASSUMPTION = 20
 
 
-def _load(path):
-    with open(os.path.join(ROOT, path)) as f:
+def _load(root, path):
+    with open(os.path.join(root, path)) as f:
         return json.load(f)
 
 
-def _check_schema(config_path, schema_path):
-    config = _load(config_path)
-    schema = _load(schema_path)
+def _check_schema(root, config_path, schema_path):
+    config = _load(root, config_path)
+    schema = _load(root, schema_path)
     try:
         jsonschema.validate(config, schema)
         print(f"PASS schema: {config_path}")
@@ -32,49 +33,90 @@ def _check_schema(config_path, schema_path):
         return False
 
 
-def _check_schedule():
-    observed = _load("config/challenge.schedule.observed.json")["levels"]
+def _check_live_trading_disabled(root):
+    strategy = _load(root, "config/strategy.baseline.json")["strategy"]
+    if strategy["execution"]["live_trading"] is False:
+        print("PASS live_trading: disabled")
+        return True
+    print("FAIL live_trading: must be false in config/strategy.baseline.json")
+    return False
+
+
+def _check_schedule(root, schedule_schema_ok):
+    if not schedule_schema_ok:
+        print("FAIL schedule: skipped (schedule failed schema validation above)")
+        return False
+
+    observed = _load(root, "config/challenge.schedule.observed.json")["levels"]
     recomputed = recompute_schedule(
         Decimal(observed[0]["starting_balance"]),
         Decimal("0.30"),
         SCHEDULE_PIPS_ASSUMPTION,
         len(observed),
     )
+    if len(observed) != len(recomputed):
+        print(
+            f"FAIL schedule: observed has {len(observed)} levels, "
+            f"recomputed has {len(recomputed)}"
+        )
+        return False
 
     all_passed = True
     for obs, calc in zip(observed, recomputed):
-        obs_ending = Decimal(obs["ending_balance"])
-        if obs_ending == calc["ending_balance"]:
-            print(f"PASS schedule level {obs['level']}: ending_balance {obs_ending}")
-        else:
-            print(
-                f"FAIL schedule level {obs['level']}: ending_balance "
-                f"observed={obs_ending} recomputed={calc['ending_balance']}"
-            )
+        try:
+            fields_ok = True
+            for field in ("profit_goal", "lot_size", "ending_balance"):
+                obs_val = Decimal(obs[field])
+                if obs_val != calc[field]:
+                    print(
+                        f"FAIL schedule level {obs['level']}: {field} "
+                        f"observed={obs_val} recomputed={calc[field]}"
+                    )
+                    fields_ok = False
+            if fields_ok:
+                print(
+                    f"PASS schedule level {obs['level']}: ending_balance "
+                    f"{Decimal(obs['ending_balance'])}"
+                )
+            else:
+                all_passed = False
+        except (KeyError, InvalidOperation) as exc:
+            print(f"FAIL schedule level {obs.get('level', '?')}: {exc}")
             all_passed = False
 
-    level_1_risk_money = Decimal(observed[0]["risk_money"])
-    thirty_percent_of_start = Decimal(observed[0]["starting_balance"]) * Decimal("0.30")
-    print(
-        "INFO Level 1 risk_money is "
-        f"{level_1_risk_money} but 30% of starting_balance is "
-        f"{thirty_percent_of_start} — known, registered discrepancy "
-        "(see docs/pine-audit/unresolved-rules.md); does not fail validation."
-    )
+    try:
+        level_1_risk_money = Decimal(observed[0]["risk_money"])
+        thirty_percent_of_start = Decimal(observed[0]["starting_balance"]) * Decimal("0.30")
+        print(
+            "INFO Level 1 risk_money is "
+            f"{level_1_risk_money} but 30% of starting_balance is "
+            f"{thirty_percent_of_start} — known, registered discrepancy "
+            "(see docs/pine-audit/unresolved-rules.md); does not fail validation."
+        )
+    except (KeyError, InvalidOperation):
+        pass
 
     return all_passed
 
 
-def main() -> int:
-    checks = [
-        _check_schema("config/strategy.baseline.json", "config/schema/strategy.schema.json"),
-        _check_schema(
-            "config/challenge.schedule.observed.json",
-            "config/schema/challenge_schedule.schema.json",
-        ),
-        _check_schedule(),
-    ]
-    return 0 if all(checks) else 1
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--root", default=DEFAULT_ROOT)
+    args = parser.parse_args(argv)
+    root = args.root
+
+    strategy_schema_ok = _check_schema(
+        root, "config/strategy.baseline.json", "config/schema/strategy.schema.json"
+    )
+    schedule_schema_ok = _check_schema(
+        root,
+        "config/challenge.schedule.observed.json",
+        "config/schema/challenge_schedule.schema.json",
+    )
+    live_trading_ok = _check_live_trading_disabled(root)
+    schedule_ok = _check_schedule(root, schedule_schema_ok)
+
+    return 0 if all([strategy_schema_ok, schedule_schema_ok, live_trading_ok, schedule_ok]) else 1
 
 
 if __name__ == "__main__":
