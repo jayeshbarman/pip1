@@ -70,7 +70,11 @@ unchanged.
     - **Open:** in confirmed-close mode the tester may receive no Trade 2
       (register item 10). Until that is tested, this decision cannot be
       applied to Trade 2 in the baseline mode.
-21. **A TradingView validation stage comes before the PineTS
-    implementation**, on branch `phase-2-tradingview-validation`. Read here as
-    the first part of spec §2.15's Phase 2, so later phase numbers do not
-    change (to be confirmed by the owner).
+## Proposed — not confirmed
+
+Not settled. Needs the owner's confirmation before it is numbered above.
+
+- **A TradingView validation stage comes before the PineTS
+    implementation**, on branch `phase-2-tradingview-validation`, treated as
+  the first part of spec §2.15's Phase 2 so that later phase numbers do not
+  change.

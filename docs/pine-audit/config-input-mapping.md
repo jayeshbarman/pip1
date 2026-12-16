@@ -50,7 +50,7 @@ them to the config and schema is a proposed Phase 2 task, not yet done.
 | — | `tokyoSess` | session | `"0000-0700"` | not specified | `HHMM-HHMM` in `tzS` |
 | — | `asiaSess` | session | `"0000-0700"` | not specified | `HHMM-HHMM` in `tzS` |
 | — | `entrySess` | session | `"0700-1600"` | not specified | `HHMM-HHMM`; limits Trade 1 and the arming of Trade 2 |
-| — | `bkTfMin` | int | `5` | 5 (spec §2.4) | min 0. 0 = chart. Chart timeframe must divide it (line 57) |
+| — | `bkTfMin` | int | `5` | 5 per spec §2.4; confirmation pending (register item 6) | min 0. 0 = chart. Chart timeframe must divide it (line 57) |
 | — | `slMode` | string | `"Half range"` | not specified | one of: Half range; Fixed pips |
 | — | `rrTarget` | float | `2.0` | not specified | min 0.1. Used when `slMode` is Half range |
 | — | `slPips` | float | `17.5` | not specified | min 0.1. Used when `slMode` is Fixed pips |
