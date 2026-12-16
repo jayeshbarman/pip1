@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Challenge schedule (observed, 30 levels)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["levels"],
+  "properties": {
+    "levels": {
+      "type": "array",
+      "minItems": 30,
+      "maxItems": 30,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "level", "starting_balance", "risk_percent", "risk_money",
+          "profit_goal", "pips", "lot_size", "ending_balance"
+        ],
+        "properties": {
+          "level": { "type": "integer", "minimum": 1, "maximum": 30 },
+          "starting_balance": { "type": "string" },
+          "risk_percent": { "type": "string" },
+          "risk_money": { "type": "string" },
+          "profit_goal": { "type": "string" },
+          "pips": { "type": "integer", "minimum": 1 },
+          "lot_size": { "type": "string" },
+          "ending_balance": { "type": "string" }
+        }
+      }
+    }
+  }
+}

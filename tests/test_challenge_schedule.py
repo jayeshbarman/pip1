@@ -1,0 +1,70 @@
+import json, os
+from decimal import Decimal
+import pytest
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+from recompute_schedule import recompute_level, recompute_schedule
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _load_observed():
+    with open(os.path.join(ROOT, "config/challenge.schedule.observed.json")) as f:
+        return json.load(f)["levels"]
+
+
+def test_observed_schedule_has_30_levels_and_matches_schema():
+    import jsonschema
+    with open(os.path.join(ROOT, "config/schema/challenge_schedule.schema.json")) as f:
+        schema = json.load(f)
+    with open(os.path.join(ROOT, "config/challenge.schedule.observed.json")) as f:
+        config = json.load(f)
+    jsonschema.validate(config, schema)
+    assert len(config["levels"]) == 30
+
+
+def test_observed_level_1_and_level_30_values():
+    levels = _load_observed()
+    assert levels[0]["starting_balance"] == "50.00"
+    assert levels[0]["ending_balance"] == "65.00"
+    assert levels[29]["ending_balance"] == "130999.78"
+
+
+def test_recompute_level_profit_goal_and_ending_balance():
+    result = recompute_level(Decimal("50.00"), Decimal("0.30"), 20)
+    assert result["profit_goal"] == Decimal("15.00")
+    assert result["ending_balance"] == Decimal("65.00")
+
+
+def test_recomputed_schedule_matches_observed_ending_balances():
+    observed = _load_observed()
+    recomputed = recompute_schedule(Decimal("50.00"), Decimal("0.30"), 20, 30)
+    for obs, calc in zip(observed, recomputed):
+        assert Decimal(obs["ending_balance"]) == calc["ending_balance"], (
+            f"Level {obs['level']}: observed {obs['ending_balance']} "
+            f"!= recomputed {calc['ending_balance']}"
+        )
+
+
+def test_known_level_1_risk_money_discrepancy_is_documented_not_hidden():
+    # Spec §3.2: Level 1 Risk Money is $11.28 in the sheet, but 30% of the
+    # $50 starting balance is $15.00. This test pins that known mismatch so
+    # a future "fix" to the recompute formula must consciously address it
+    # (via the unresolved-rule register, Task 8), not silently paper over it.
+    observed = _load_observed()
+    level_1_risk_money = Decimal(observed[0]["risk_money"])
+    thirty_percent_of_start = Decimal(observed[0]["starting_balance"]) * Decimal("0.30")
+    assert level_1_risk_money == Decimal("11.28")
+    assert thirty_percent_of_start == Decimal("15.00")
+    assert level_1_risk_money != thirty_percent_of_start
+
+
+def test_schedule_schema_rejects_wrong_level_count():
+    import jsonschema
+    with open(os.path.join(ROOT, "config/schema/challenge_schedule.schema.json")) as f:
+        schema = json.load(f)
+    with open(os.path.join(ROOT, "config/challenge.schedule.observed.json")) as f:
+        config = json.load(f)
+    config["levels"] = config["levels"][:29]  # drop one level: must be exactly 30
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(config, schema)
