@@ -3,12 +3,53 @@
 Subject: `reference/pine/tokyo_breakout_golden_zone_v2.pine` (frozen,
 verbatim, checksum-guarded — see `reference/pine/CHECKSUM.sha256`).
 Mechanically cross-checked by `scripts/check_audit_completeness.py` and
-`tests/test_pine_audit_completeness.py`: every input name and every
-order-submission label found in the source must appear literally in this
-document. Line numbers below refer to the frozen source as it exists in
-this repository.
+`tests/test_pine_audit_completeness.py`: every input name, every
+`var`-declared state variable, and every order-submission label found in
+the source must appear literally in this document. Line numbers below
+refer to the frozen source as it exists in this repository.
 
-## 1. Inputs
+## 1. Script declaration & input guards
+
+`strategy(...)` (lines 38–43) sets execution semantics later phases must
+reproduce exactly, not just the strategy's trading rules:
+
+- `process_orders_on_close=true` — every order fills at the close of the
+  bar it triggers on, not mid-bar. This is what "filled at that close"
+  means throughout this audit.
+- `pyramiding=2` — up to two concurrent positions are allowed, which is
+  what lets Trade 1 and Trade 2 coexist in the Strategy Tester at once
+  (register item 4: this is a Strategy-Tester-level allowance, not an
+  answer to whether a live MT5 account needs hedging to hold both legs
+  independently).
+- `calc_on_every_tick=false` — the script only recalculates on bar close,
+  consistent with "no lookahead, no repainting."
+- `initial_capital=10000`, `default_qty_type=strategy.fixed`,
+  `default_qty_value=100000`, `commission_type=strategy.commission.cash_per_order`,
+  `commission_value=0`, `margin_long=1`, `margin_short=1` — Strategy
+  Tester defaults; commission is modeled separately via `commPips` (G4),
+  not through this `commission_value`.
+
+`runtime.error` guards (lines 196–204) halt the script rather than run
+silently on bad input:
+
+- Chart must be intraday (`timeframe.isintraday`).
+- `swingLen` (G6) must not exceed 50 — the error text itself says "Set it
+  to 5", even though the default is `10`; the guard exists to catch a
+  stale high value carried over from another instrument's saved settings,
+  not to flag the shipped default.
+- The golden zone and entry level must sit below the Trade 2 stop level:
+  `fibZoneLo <= fibZoneHi < fibStopLvl` and `fibEntryLvl < fibStopLvl`.
+- `t1Mode == "Trade 2 target"` requires `t2Mode == "Beyond fib 0"`.
+
+None of these four guards are currently enforced by
+`config/schema/strategy.schema.json`; a config that would make the live
+Pine script halt with `runtime.error` can still pass Phase 1's schema
+validation. This gap is accepted for Phase 1 (schema cross-field
+validation was judged out of scope for a config-validation task) and
+should be closed before Phase 6 (risk and recovery manager) accepts
+non-baseline strategy profiles.
+
+## 2. Inputs
 
 86 inputs across 11 groups (`G1`–`G11`), matching the source's own group
 comments.
@@ -19,7 +60,7 @@ comments.
 |---|---|---|---|---|
 | `tzS` | G1 | string | `"UTC"` | Timezone used to read every session string below. |
 | `rangeSrc` | G1 | string (choice) | `"Asian session"` | Which session's high/low becomes the breakout range: `"Tokyo session"` or `"Asian session"`. |
-| `tokyoSess` | G1 | session | `"0000-0700"` | Tokyo session window, used both as a possible range source and for the always-on Tokyo range filter (G3). |
+| `tokyoSess` | G1 | session | `"0000-0700"` | Tokyo session window. Used as a possible range source, and — independently of `rangeSrc` — always tracked for the Tokyo range filter (G3) and the comparison table's "Filtered" column; `useTokyo` (G3) only controls whether that filter *gates* a breakout, not whether the Tokyo range is tracked. |
 | `asiaSess` | G1 | session | `"0000-0700"` | Asian session window, the default range source. |
 | `entrySess` | G1 | session | `"0700-1600"` | Trade 1 and Trade 2 may only open inside this window, after the range session ends. |
 | `bkTfMin` | G1 | int | `5` | Breakout confirmation candle size in minutes (`0` = use the chart's own timeframe). |
@@ -37,8 +78,8 @@ comments.
 | `allowLong` | G2 | bool | `true` | Enables Buy breakouts. |
 | `allowShort` | G2 | bool | `true` | Enables Sell breakouts. |
 | `monFriOnly` | G2 | bool | `true` | Restricts trading to Monday–Friday. |
-| `useTimeExit` | G2 | bool | `true` | Forces any open trade closed at `closeHour` or on a new day. |
-| `closeHour` | G2 | int | `23` | End-of-day close hour (0–23). |
+| `useTimeExit` | G2 | bool | `true` | Forces any open trade closed at `closeHour` or on a new day. Gates the `closeHour` part of the Trade-2 engine's own daily shutdown too — see §4, Daily limits. |
+| `closeHour` | G2 | int | `23` | End-of-day close hour (0–23). Only enforced while `useTimeExit` is on. |
 | `pipOverride` | G2 | float | `0.0` | Manual pip size (`0` = auto-detect from `syminfo.mintick`). |
 
 ### G3 — Tokyo range filter
@@ -77,7 +118,7 @@ comments.
 | Name | Group | Type | Default | Purpose |
 |---|---|---|---|---|
 | `useFib` | G6 | bool | `true` | Enables Trade 2 entirely. |
-| `swingLen` | G6 | int | `10` | Bars each side required to confirm the swing pivot used as fib 1. |
+| `swingLen` | G6 | int | `10` | Bars each side required to confirm the swing pivot used as fib 1. Must be ≤ 50 (`runtime.error` guard, §1). |
 | `fibZoneLo` | G6 | float | `0.5` | Golden zone lower edge (fib ratio). |
 | `fibZoneHi` | G6 | float | `0.618` | Golden zone upper (deep) edge (fib ratio). |
 | `fibEntryLvl` | G6 | float | `0.56` | Fib level of the Trade 2 limit/confirmed-close entry. |
@@ -96,7 +137,7 @@ comments.
 
 | Name | Group | Type | Default | Purpose |
 |---|---|---|---|---|
-| `t1Mode` | G7 | string (choice) | `"Entry + N pips"` | Trade 1's exit once Trade 2 is open: `"Entry + N pips"`, `"Own TP"`, or `"Trade 2 target"`. |
+| `t1Mode` | G7 | string (choice) | `"Entry + N pips"` | Trade 1's exit once Trade 2 is open: `"Entry + N pips"`, `"Own TP"`, or `"Trade 2 target"` (requires `t2Mode == "Beyond fib 0"`, §1). |
 | `t2Mode` | G7 | string (choice) | `"Same exit as trade 1"` | Trade 2's exit: same as Trade 1, `"Fixed TP"`, `"Trailing stop"`, `"Fixed TP + trailing stop"`, or `"Beyond fib 0"`. |
 | `t2BufPips` | G7 | float | `1.0` | Buffer in pips for the `"Beyond fib 0"` target. |
 | `t2TpPips` | G7 | float | `10.0` | Fixed TP distance in pips for Trade 2's fixed-TP modes. |
@@ -118,7 +159,7 @@ comments.
 
 | Name | Group | Type | Default | Purpose |
 |---|---|---|---|---|
-| `t2Entry` | G9 | string (choice) | `"Limit in zone"` | Trade 2 fill mechanism: `"Limit in zone"` or `"Confirmed close in zone"`. This is the project's selected baseline (`confirmed_close_in_zone`). |
+| `t2Entry` | G9 | string (choice) | `"Limit in zone"` | Trade 2 fill mechanism: `"Limit in zone"` or `"Confirmed close in zone"`. **The Pine default (`"Limit in zone"`) differs from the project's selected baseline profile** (`config/strategy.baseline.json`'s `trade_2.entry_mode = "confirmed_close_in_zone"`) — see §6, Findings. |
 | `needRej` | G9 | bool | `true` | Requires a qualifying rejection wick for a confirmed-close entry. |
 | `wickMin` | G9 | float | `50.0` | Minimum rejection wick, % of the candle's range. |
 | `needDiv` | G9 | bool | `false` | Requires a confirmed RSI divergence for a confirmed-close entry. |
@@ -154,7 +195,7 @@ comments.
 | `plotBear` | G11 | bool | `true` | Enables regular bearish divergence detection/plotting. |
 | `plotHBear` | G11 | bool | `true` | Enables hidden bearish divergence detection/plotting. |
 
-## 2. State variables (`var`-declared)
+## 3. State variables (`var`-declared)
 
 **Trade 1 ("v*") state** — `vActive`, `vDir`, `vEntry`, `vSL`, `vTP`,
 `vSL0`/`vTP0` (original SL/TP before any Trade-2-triggered change),
@@ -207,7 +248,7 @@ chart divergence last became known).
 
 **Table** — `tb`, the 3×15 comparison table.
 
-## 3. Calculation blocks
+## 4. Calculation blocks
 
 - **Pip size and costs** (lines 206–212): `pip` auto-detects from
   `syminfo.mintick` (5-digit/3-digit symbols use `mintick × 10`) unless
@@ -222,41 +263,71 @@ chart divergence last became known).
   `bullDivRecent`/`bearDivRecent` stay true for `divValid` bars after the
   signal becomes known.
 - **Session/range tracking** (lines 264–326): `aHigh`/`aLow` track the
-  selected range session's high/low, reset on `rangeNew`; `rangeFresh`
-  requires the range to have closed within the last trading day. A
-  parallel block tracks `tkHigh`/`tkLow`/`tkFinished` for the
+  selected range session's high/low, reset on `rangeNew`. `rangeTime` is
+  set to the bar time at which the range session *started* (the moment
+  `rangeNew` fires); `rangeReady` only becomes true once that session has
+  since *ended* (`not inRange and inRange[1]`); `rangeFresh` requires
+  both `rangeReady` and that less than 24h (`86400000` ms) have elapsed
+  since `rangeTime` — i.e. since the range **started**, not since it
+  closed. A parallel block tracks `tkHigh`/`tkLow`/`tkFinished` for the
   always-tracked Tokyo session (used by the Tokyo range filter
   regardless of `rangeSrc`). `bkClose`/`bkBars` confirm the breakout only
   on the close of a `bkTfMin`-minute candle.
 - **Swing/fib-1 identification** (lines 328–347): `pivLo`/`pivHi` =
-  `ta.pivotlow`/`pivothigh(low/high, swingLen, swingLen)`; `legLo`/`legHi`
-  extend to any new lower low / higher high made after the confirmed
-  pivot, until the next breakout resets them.
+  `ta.pivotlow`/`pivothigh(low/high, swingLen, swingLen)`. `legLo`/`legHi`
+  are **not** reset when a new breakout happens — the breakout block
+  (see "Trade 1 entry/SL/TP" below) simply reads whatever `legLo`/`legHi`
+  value is current at that moment. They are only replaced when a new
+  confirmed pivot forms, or extended when price makes a new low/high
+  beyond the current `legLo`/`legHi` without a fresh pivot.
 - **Trade 2 RSI divergence confirmation** (lines 349–376): independent
   of the chart divergence block above — uses `divPivLen`-bar-confirmed
   price pivots (`dPL`/`dPH`) and `rsiV = ta.rsi(close, rsiLen)` to flag
   `bullDivAt`/`bearDivAt` only when the new pivot is lower/higher-or-equal
-  in price but opposite in RSI versus the last one.
+  in price but opposite in RSI versus the last one, and only counts
+  (`bullDivOk`/`bearDivOk`, lines 559–560) if the pivot bar is no earlier
+  than `fStart` (the current breakout's bar) — a divergence from a prior,
+  unrelated breakout cannot qualify the current one.
+- **Half-range SL/TP sizing** (lines 715–722, used by Trade 1 entry
+  below): `rngPips = round((aHigh - aLow) / pip, 1)`;
+  `slP = max(1, ceil(rngPips / 2))` (half the range, rounded up, floor 1
+  pip); `tpP = slP * rrTarget` in half-range mode, or the fixed `slPips`/
+  `tpPips` otherwise.
 - **Trade 1 entry/SL/TP** (lines 693–780): `canSig` gates on a confirmed
   bar, closed breakout candle, fresh range, outside the range session,
   inside the entry window, weekday allowed, under `maxTrades`, no trade
   already open, under `maxDayLoss`, and not stopped-after-win;
   `longSig`/`shortSig` additionally require close beyond `aHigh`/`aLow`.
-  SL/TP come from `slMode` (half-range vs. fixed pips); quantity comes
-  from `qtyUnits` or, if `useRiskSize`, from `riskPct` × `t1RiskShare`.
-  `takenBar` (passes enabled filters) vs. `vPass`/`filtOk` (passes every
-  filter) feed the "All breakouts" vs. "Filtered" comparison columns.
+  SL/TP come from `slMode` (half-range vs. fixed pips, see above);
+  quantity comes from `qtyUnits` or, if `useRiskSize`, from `riskPct` ×
+  `t1RiskShare`. `takenBar` (passes enabled filters) vs. `vPass`/`filtOk`
+  (passes every filter) feed the "All breakouts" vs. "Filtered"
+  comparison columns.
 - **Trade 2 fib-zone arming and confirmed-close fill** (lines 554–614,
-  782–823): while `fOn`, each confirmed close recomputes `fExt` (fib 0)
-  and the zone (`fibZoneLo`/`fibZoneHi`), arms a limit order (`zArmed`)
-  once price has reversed into profitable territory relative to Trade 1
-  (`fDir * (zEntry - vEntry) < 0`) and the target/EMA filters pass, and
-  disarms (`fOn := false`) once price breaks through the stop level
-  first. In `"Confirmed close in zone"` mode (`confMode`), a touch of the
-  zone (`zTouch`) only fills when the candle's rejection wick
+  782–823): while `fOn`, every confirmed close re-evaluates arming from
+  scratch — `zArmed` is reset to `false` at the end of each bar (line
+  614) and recomputed fresh in block 3 (lines 785–823) on the *next*
+  confirmed bar. Each confirmed close first recomputes `fExt` (fib 0,
+  the furthest point reached toward Trade 1's TP), then arms a fresh
+  limit order (`zArmed := true`) only when the candidate zone entry price
+  is on **Trade 1's losing side** (`fDir * (zEntry - vEntry) < 0` —
+  *not* "profitable territory"; the zone sits on the side price would
+  have to reverse *back through* to reach), inside the entry window,
+  with the target/EMA-T2/min-RR/`dayOk` checks passing and the resulting
+  Trade-1-stop-widening (`wantSL`) and Trade-2 quantity (`qT2 >= 1`)
+  still valid. It disarms early (`fOn := false`, no Trade 2 that day) if
+  price has already broken through the stop level first. The fill itself
+  is evaluated on the *following* bar, in block 0 (lines 554–614): in
+  `"Confirmed close in zone"` mode (`confMode`), a touch of the zone
+  (`zTouch`) only fills when the candle's rejection wick
   (`needRej`/`wickMin`), zone-hold (`holds`), divergence (`needDiv`), and
-  target-direction checks all pass; in `"Limit in zone"` mode, the
-  Strategy Tester's own limit order fills on a bare touch.
+  target-direction checks all pass (`confOk`); in `"Limit in zone"` mode,
+  the Strategy Tester's own limit order fills on a bare touch of
+  `zLimit`, and this block only updates internal bookkeeping to match.
+  `strategy.exit` for the Trade 2 bracket (pine:612) is re-issued in
+  **both** modes once `fTaken` is true on the fill bar, so the bracket's
+  stop/target align with the *actual* fill price (`fEntry`) rather than
+  the raw limit price — see §5, row 612.
 - **Trailing stop** (lines 670–684): active only when `t2Mode` is
   `"Trailing stop"` or `"Fixed TP + trailing stop"`; starts `trailAfter`
   minutes after Trade 2's entry, then tightens (never loosens) the stop
@@ -265,16 +336,39 @@ chart divergence last became known).
   Trade 1's exit is `t1Mode`-selected (`"Entry + N pips"` uses
   `basketPips`); Trade 2's exit is `t2Mode`-selected (fixed TP, trailing
   stop, same as Trade 1, or beyond fib 0 with `t2BufPips` buffer).
+- **Fib-level mapping (`f_lvl`, line 483–484):** `f_lvl(r) = fExt + r *
+  (fOrig - fExt)` — maps a fib ratio `r` (e.g. `fibZoneLo`, `fibZoneHi`,
+  `fibEntryLvl`, `fibStopLvl`) to an actual price between fib 0 (`fExt`)
+  and fib 1 (`fOrig`). Used throughout the arming block above to compute
+  `zLo`, `zHi`, `zEntry`, and `stopPx`.
+- **Open-trade resolution (`f_exit`, lines 496–504, used at 629–668):**
+  checked once per bar for whichever of Trade 1 / Trade 2 is open (not on
+  their own entry bar). `hitSL`/`hitTP` test the bar's high/low against
+  the stop/target; **if both are hit on the same bar, SL wins** (the
+  conservative assumption — `px = hitSL ? sl : hitTP ? tp : ...`). A time
+  exit (`timeDue`, gated by `useTimeExit`) fires at `closeHour` or on a
+  new calendar day, closing at that bar's `close`. On the bar Trade 2
+  fills (`fillNow`), only the stop is checked for Trade 1 that bar — the
+  "TP" passed in becomes `na` — because whether price reached the TP
+  before or after the Trade-2 fill within that single bar is unknowable.
+  Every resolved exit deducts `costPips` from the gross pips and records
+  the net result via `f_rec` into the relevant stat array(s). If Trade 2
+  is stopped out (not trailed out) while Trade 1 is still open, Trade 1's
+  TP reverts from the "entry + N pips" target back to its own original
+  TP (`vTP0`).
 - **Daily limits** (lines 694, 690–691, 147–149): `dayOk` blocks new
   setups once `dayNet` breaches `-maxDayLoss`; `stopAfterWin` blocks new
-  setups once `dayNet > 0`; the Trade-2 engine itself is force-closed at
-  `closeHour` or when a new range session starts.
+  setups once `dayNet > 0`. The Trade-2 engine itself is force-closed
+  (`fOn := false`) whenever a new range session starts (unconditional),
+  **or** when `useTimeExit` is on and the clock has reached `closeHour` —
+  the `closeHour` half of this check does nothing when `useTimeExit` is
+  off.
 - **Comparison table stats** (lines 878–970): `f_stats`/`f_streaks`
   derive win rate, net pips, profit factor, drawdown, and win/loss streak
   length/average from the 12-slot stat arrays, rendered into the
   "All breakouts" vs. "Filtered" columns plus a Trade-2-only row.
 
-## 4. Order-submission paths
+## 5. Order-submission paths
 
 Every `strategy.entry`/`strategy.exit`/`strategy.cancel`/
 `strategy.close_all` call site in the source:
@@ -285,15 +379,15 @@ Every `strategy.entry`/`strategy.exit`/`strategy.cancel`/
 | 770 | `strategy.exit` | `"Buy Exit"` (bracket on `"Buy"`) | — | immediate (placed with the entry) | — (stop/limit only) |
 | 772 | `strategy.entry` | `"Sell"` | short | Trade 1 breakout, `shortSig and takenBar`, flat | `q1` |
 | 773 | `strategy.exit` | `"Sell Exit"` (bracket on `"Sell"`) | — | immediate (placed with the entry) | — |
-| 609 | `strategy.entry` | `"Zone Buy"` / `"Zone Sell"` | long/short | Trade 2 **confirmed-close** fill (`confMode and fTaken`, inside the `zArmed and vActive` fill block) | `fQty` (= `qFill`, risk-sized or `zQty`) |
-| 612 | `strategy.exit` | `"Zone Buy Exit"` / `"Zone Sell Exit"` (bracket on the above) | — | immediate (placed with the fill) | — |
+| 609 | `strategy.entry` | `"Zone Buy"` / `"Zone Sell"` | long/short | Trade 2 entry, **confirmed-close mode only** (`confMode`), once `zArmed and vActive` and the fill condition (`confOk`) resolve on this bar, and `fTaken` | `fQty` (= `qFill`, risk-sized or `zQty`) |
+| 612 | `strategy.exit` | `"Zone Buy Exit"` / `"Zone Sell Exit"` | — | runs whenever `fTaken` is true on the bar the fill resolves (`zTouch` in either mode) — **not** gated by `confMode`, so it fires for a limit-mode fill too, re-aligning the bracket to the actual fill price (`fEntry`) rather than the raw limit price | — |
 | 683 | `strategy.exit` | `"Zone Buy Exit"` / `"Zone Sell Exit"` (re-issued) | — | trailing stop moved (`fTrailOn`), only when `fTaken` | — |
 | 848 | `strategy.entry` | `"Zone Buy"` | long | Trade 2 **limit-in-zone** mode (`not confMode`), while `zArmed and fTakenDay` | `zQty` |
 | 849 | `strategy.exit` | `"Zone Buy Exit"` (bracket on `"Zone Buy"`) | — | immediate (placed with the entry) | — |
 | 851 | `strategy.entry` | `"Zone Sell"` | short | same, `fDir == -1` | `zQty` |
 | 852 | `strategy.exit` | `"Zone Sell Exit"` (bracket on `"Zone Sell"`) | — | immediate | — |
-| 854 | `strategy.cancel` | `"Zone Buy"` | — | not armed / confirmed-close mode (`else` branch of the limit-order block) | — |
-| 855 | `strategy.cancel` | `"Zone Sell"` | — | same | — |
+| 854 | `strategy.cancel` | `"Zone Buy"` | — | runs whenever NOT (`zArmed and fTakenDay and not confMode`) — i.e. not currently armed, **or** not taken today, **or** confirmed-close mode is active | — |
+| 855 | `strategy.cancel` | `"Zone Sell"` | — | same condition | — |
 | 862 | `strategy.exit` | `"Buy Exit"` / `"Sell Exit"` (re-issued) | — | Trade 1's SL/TP changed (`vMod`) while still real and open | — |
 | 687 | `strategy.close_all` | — | — | end-of-day time exit (`timeExitNow`) while a position is open | — |
 
@@ -305,4 +399,30 @@ The `comment=` strings attached to the entry calls (shown in the
 Strategy Tester's trade list, not separate order identities): Trade 1's
 breakout entries use `"Tokyo BO Buy"` and `"Tokyo BO Sell"`; Trade 2's
 limit-in-zone entries use `"Golden zone Buy"` and `"Golden zone Sell"`;
-the end-of-day `strategy.close_all` uses `"End of day"`.
+Trade 2's confirmed-close entry (line 609–610) uses
+`"Golden zone confirmed"`; the end-of-day `strategy.close_all` uses
+`"End of day"`.
+
+## 6. Findings: Pine defaults vs. baseline divergences
+
+- **No `alert()`/`alertcondition()` calls exist anywhere in the frozen
+  source.** Register item 7 ("TradingView alerts vs. native MQL5 engine
+  as the live signal provider") cannot mean wiring up this script's own
+  alerts as-is — using TradingView as a live signal source would require
+  adding alert plumbing to a *copy* of this script (breaking the
+  checksum guard on the frozen reference) or an equivalent adapter; it is
+  not already present.
+- **The Pine script's own input defaults differ from the project's
+  baseline strategy profile** (`config/strategy.baseline.json`):
+  - `t2Entry` defaults to `"Limit in zone"`; the baseline selects
+    `"confirmed_close_in_zone"` (§2, G9).
+  - `useRiskSize` defaults to `false` with `qtyUnits = 100000`, i.e. a
+    flat position size; the baseline config's `execution` section does
+    not currently encode a risk-sizing choice at all (open item, register
+    item 1).
+  - These are not bugs — baseline is a deliberately chosen *profile*, not
+    a claim that the Pine script's shipped defaults were used verbatim —
+    but any later phase that loads this Pine file and only overrides the
+    inputs it explicitly cares about must override `t2Entry` too, or it
+    will silently run in limit-in-zone mode instead of the intended
+    confirmed-close mode.
