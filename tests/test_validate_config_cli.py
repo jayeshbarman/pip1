@@ -1,5 +1,7 @@
 import json, os, shutil, sys, subprocess
 
+import pytest
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLI = os.path.join(ROOT, "scripts/validate_config.py")
 
@@ -91,6 +93,56 @@ def test_validate_config_cli_rejects_garbage_money_without_crashing(tmp_path):
     schedule = _load_tmp(tmp_path, "config/challenge.schedule.observed.json")
     schedule["levels"][0]["starting_balance"] = "fifty dollars"
     _write_tmp(tmp_path, "config/challenge.schedule.observed.json", schedule)
+
+    result = _run_cli(tmp_path)
+    assert result.returncode == 1
+    assert "FAIL" in result.stdout
+    assert "Traceback" not in result.stderr
+
+
+SCHEDULE = "config/challenge.schedule.observed.json"
+BASELINE = "config/strategy.baseline.json"
+
+
+@pytest.mark.parametrize(
+    "index, field, value",
+    [
+        (10, "starting_balance", "1.00"),
+        (4, "level", 1),
+        (4, "pips", 7),
+        (4, "risk_percent", "99%"),
+    ],
+)
+def test_validate_config_cli_rejects_every_tampered_schedule_column(tmp_path, index, field, value):
+    _build_tmp_root(tmp_path)
+    schedule = _load_tmp(tmp_path, SCHEDULE)
+    schedule["levels"][index][field] = value
+    _write_tmp(tmp_path, SCHEDULE, schedule)
+
+    result = _run_cli(tmp_path)
+    assert result.returncode == 1
+    assert f"{field} observed=" in result.stdout
+    assert "Traceback" not in result.stderr
+
+
+def _drop_execution(root):
+    strategy = _load_tmp(root, BASELINE)
+    del strategy["strategy"]["execution"]
+    _write_tmp(root, BASELINE, strategy)
+
+
+@pytest.mark.parametrize(
+    "break_config",
+    [
+        _drop_execution,
+        lambda root: (root / BASELINE).write_text("{ not json"),
+        lambda root: (root / SCHEDULE).unlink(),
+    ],
+    ids=["missing-execution-block", "invalid-json", "missing-file"],
+)
+def test_validate_config_cli_reports_broken_config_without_crashing(tmp_path, break_config):
+    _build_tmp_root(tmp_path)
+    break_config(tmp_path)
 
     result = _run_cli(tmp_path)
     assert result.returncode == 1

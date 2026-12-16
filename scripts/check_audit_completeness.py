@@ -15,22 +15,26 @@ def extract_var_names(pine_text: str) -> set:
     )
 
 
-def extract_order_calls(pine_text: str) -> list:
-    # Some calls (e.g. the confirmed-close Trade 2 entry) span several
-    # physical lines, with trailing args like `comment="..."` on a
-    # continuation line — join lines until parens balance, so those
-    # arguments aren't silently dropped.
+def _order_calls(pine_text: str):
+    """Yield (1-based line number, full call text), joining multi-line calls."""
     lines = pine_text.split("\n")
-    calls = []
     i = 0
     while i < len(lines):
         if _ORDER_CALL_RE.search(lines[i]):
-            buf = [lines[i]]
+            start = i
             depth = lines[i].count("(") - lines[i].count(")")
             while depth > 0 and i + 1 < len(lines):
                 i += 1
-                buf.append(lines[i])
                 depth += lines[i].count("(") - lines[i].count(")")
-            calls.append("\n".join(buf))
+            yield start + 1, "\n".join(lines[start : i + 1])
         i += 1
-    return calls
+
+
+def extract_order_calls(pine_text: str) -> list:
+    return [text for _, text in _order_calls(pine_text)]
+
+
+def missing_order_rows(pine_text: str, audit_text: str) -> list:
+    """Pine line numbers of order calls with no `| <line> |` row in the audit."""
+    rows = set(re.findall(r"^\| (\d+) \|", audit_text, re.MULTILINE))
+    return [number for number, _ in _order_calls(pine_text) if str(number) not in rows]

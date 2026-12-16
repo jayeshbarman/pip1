@@ -18,7 +18,7 @@ building Task 5/6's challenge-schedule recomputation.
   for what that recomputation found); it did not derive or verify a
   stop-based risk model from the Pine source's own risk-sizing inputs
   (`riskPct`, `t1RiskShare`, `useRiskSize`).
-- **Impact:** Blocks Phase 5 (challenge/risk manager) — risk sizing must
+- **Impact:** Blocks Phase 5 (challenge manager) and Phase 6 (risk and recovery manager) — risk sizing must
   not conflate the spreadsheet's display-only 30% target with an actual
   stop-distance-based risk calculation.
 - **Status:** open
@@ -33,7 +33,7 @@ building Task 5/6's challenge-schedule recomputation.
   discrepancy, now empirically characterized (not just observed) by
   `scripts/recompute_schedule.py` and
   `tests/test_challenge_schedule.py::test_known_level_1_risk_money_discrepancy_is_documented_not_hidden`.
-- **Impact:** Blocks Phase 5 — whatever formula actually produced $11.28
+- **Impact:** Blocks Phase 5 and Phase 6 — whatever formula actually produced $11.28
   must be identified before Risk Money is trusted as a real risk figure
   for Level 1.
 - **Status:** open
@@ -62,7 +62,7 @@ building Task 5/6's challenge-schedule recomputation.
 - **Why unresolved:** Not something Phase 1 (config/docs/audit only) can
   determine — it depends on the broker account the project owner
   ultimately connects, not on anything in this repository.
-- **Impact:** Blocks Phase 6 (MQL5 EA) — confirmed-decision #3 ("Keep
+- **Impact:** Blocks Phase 7 (execution EA and Python supervisor) — confirmed-decision #3 ("Keep
   both Trade 1 and Trade 2") requires a hedging account to hold both
   legs independently; a netting account needs an explicit, deliberate
   fallback design, not a silent collapse of the two legs.
@@ -93,7 +93,7 @@ building Task 5/6's challenge-schedule recomputation.
   chart itself is running on, and the Pine source's comments assume a
   human will set both consistently (e.g. "use the 1m chart to match the
   video's 1-minute entries"). No execution-time default has been chosen.
-- **Impact:** Blocks Phase 2/3/6 — an automated system has no chart to
+- **Impact:** Blocks Phase 2/3/7 — an automated system has no chart to
   "run on"; the equivalent bar-source timeframe for both engines and the
   EA must be pinned explicitly.
 - **Status:** open
@@ -107,7 +107,7 @@ building Task 5/6's challenge-schedule recomputation.
   may be the active signal provider at a time (`docs/architecture/overview.md`,
   "Execution authority"), but did not yet build either engine, so there
   is nothing to parity-test and no choice to make.
-- **Impact:** Blocks Phase 4 (parity framework) and Phase 6 (EA/supervisor
+- **Impact:** Blocks Phase 4 (parity framework) and Phase 7 (EA/supervisor
   wiring) — the supervisor needs a definite answer before it can subscribe
   to a single signal source.
 - **Status:** open
@@ -122,7 +122,7 @@ building Task 5/6's challenge-schedule recomputation.
   `execution.live_trading` is `false` by construction, and remains
   `false` until the project owner explicitly approves live trading
   (decision 19, `docs/architecture/decisions.md`).
-- **Impact:** Blocks Phase 6/10 (EA execution, deployment readiness) —
+- **Impact:** Blocks Phase 6 (risk manager), Phase 7 (EA execution) and Phase 10 (deployment readiness) —
   no component may size a live order purely off the 30% display figure;
   real margin and stop-distance checks are mandatory regardless of what
   the challenge schedule shows.
@@ -133,8 +133,12 @@ building Task 5/6's challenge-schedule recomputation.
 
 - **Description:** `scripts/recompute_schedule.py` reproduces all 30
   observed `ending_balance`/`profit_goal`/`lot_size` values exactly
-  (full-precision chaining between levels, rounding only for display —
-  see the `Ruling:` entry in this plan's ledger for Task 5). It does
+  (full-precision chaining between levels, rounding `ROUND_HALF_UP` for
+  display only). Chaining the *rounded* balance instead reproduces only 5
+  of the 30 ending balances, so no consumer may feed a displayed value
+  back in; `recompute_level` returns `ending_balance_exact` for that
+  purpose. This describes the spreadsheet only: live level progression
+  must use the broker-reconciled realised balance. It does
   **not** reproduce `risk_money`. Inspecting the observed schedule shows
   `risk_money` at level N equals `profit_goal` at level N−1 for every
   level from 2 through 30 (e.g. Level 2's risk_money $15.00 = Level 1's
@@ -147,7 +151,7 @@ building Task 5/6's challenge-schedule recomputation.
   reverse-engineering the spreadsheet's original author's intent;
   cross-referenced by item 2 above and pinned by
   `tests/test_challenge_schedule.py::test_known_level_1_risk_money_discrepancy_is_documented_not_hidden`.
-- **Impact:** Blocks Phase 5 (challenge/risk manager) — until the real
+- **Impact:** Blocks Phase 5 (challenge manager) and Phase 6 (risk manager) — until the real
   origin of $11.28 is known, Level 1's risk_money must not be trusted as
   a model for computing any other level's risk money.
 - **Status:** open

@@ -14,6 +14,8 @@ DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Spec §2.9: the challenge schedule's reference lot-size column assumes a
 # flat 20-pip move per level; it is not derived from the strategy config.
 SCHEDULE_PIPS_ASSUMPTION = 20
+SCHEDULE_RISK_PERCENT = "30%"
+SCHEDULE_MONEY_FIELDS = ("starting_balance", "profit_goal", "lot_size", "ending_balance")
 
 
 def _load(root, path):
@@ -62,26 +64,32 @@ def _check_schedule(root, schedule_schema_ok):
         return False
 
     all_passed = True
-    for obs, calc in zip(observed, recomputed):
+    for position, (obs, calc) in enumerate(zip(observed, recomputed), start=1):
         try:
+            expected = {
+                "level": position,
+                "pips": SCHEDULE_PIPS_ASSUMPTION,
+                "risk_percent": SCHEDULE_RISK_PERCENT,
+            }
+            expected.update({f: calc[f] for f in SCHEDULE_MONEY_FIELDS})
             fields_ok = True
-            for field in ("profit_goal", "lot_size", "ending_balance"):
-                obs_val = Decimal(obs[field])
-                if obs_val != calc[field]:
+            for field, want in expected.items():
+                got = Decimal(obs[field]) if field in SCHEDULE_MONEY_FIELDS else obs[field]
+                if got != want:
                     print(
-                        f"FAIL schedule level {obs['level']}: {field} "
-                        f"observed={obs_val} recomputed={calc[field]}"
+                        f"FAIL schedule level {position}: {field} "
+                        f"observed={got} expected={want}"
                     )
                     fields_ok = False
             if fields_ok:
                 print(
-                    f"PASS schedule level {obs['level']}: ending_balance "
+                    f"PASS schedule level {position}: ending_balance "
                     f"{Decimal(obs['ending_balance'])}"
                 )
             else:
                 all_passed = False
         except (KeyError, InvalidOperation) as exc:
-            print(f"FAIL schedule level {obs.get('level', '?')}: {exc}")
+            print(f"FAIL schedule level {position}: {exc}")
             all_passed = False
 
     try:
@@ -99,22 +107,37 @@ def _check_schedule(root, schedule_schema_ok):
     return all_passed
 
 
+def _guard(name, check, *args):
+    """Run one check; a missing or malformed file is a FAIL line, not a traceback."""
+    try:
+        return check(*args)
+    except (OSError, ValueError, LookupError, TypeError, ArithmeticError) as exc:
+        print(f"FAIL {name}: {type(exc).__name__}: {exc}")
+        return False
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", default=DEFAULT_ROOT)
     args = parser.parse_args(argv)
     root = args.root
 
-    strategy_schema_ok = _check_schema(
-        root, "config/strategy.baseline.json", "config/schema/strategy.schema.json"
+    strategy_schema_ok = _guard(
+        "schema: config/strategy.baseline.json",
+        _check_schema,
+        root,
+        "config/strategy.baseline.json",
+        "config/schema/strategy.schema.json",
     )
-    schedule_schema_ok = _check_schema(
+    schedule_schema_ok = _guard(
+        "schema: config/challenge.schedule.observed.json",
+        _check_schema,
         root,
         "config/challenge.schedule.observed.json",
         "config/schema/challenge_schedule.schema.json",
     )
-    live_trading_ok = _check_live_trading_disabled(root)
-    schedule_ok = _check_schedule(root, schedule_schema_ok)
+    live_trading_ok = _guard("live_trading", _check_live_trading_disabled, root)
+    schedule_ok = _guard("schedule", _check_schedule, root, schedule_schema_ok)
 
     return 0 if all([strategy_schema_ok, schedule_schema_ok, live_trading_ok, schedule_ok]) else 1
 

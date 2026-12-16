@@ -1,6 +1,6 @@
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
-from check_audit_completeness import extract_input_names, extract_order_calls, extract_var_names
+from check_audit_completeness import extract_input_names, extract_order_calls, extract_var_names, missing_order_rows
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PINE = os.path.join(ROOT, "reference/pine/tokyo_breakout_golden_zone_v2.pine")
@@ -67,3 +67,15 @@ def test_audit_documents_strategy_declaration_and_trade_resolution():
         "process_orders_on_close", "pyramiding", "runtime.error", "f_exit",
     ):
         assert snippet in audit_text, f"missing: {snippet}"
+
+
+def test_every_order_call_site_has_its_own_audit_row():
+    # A label check alone passes if one of several call sites sharing a label
+    # (e.g. the line 862 "Buy Exit" re-issue) is dropped from the table.
+    pine_text = _pine_text()
+    audit_text = _audit_text()
+    assert missing_order_rows(pine_text, audit_text) == []
+    without_862 = "\n".join(
+        line for line in audit_text.split("\n") if not line.startswith("| 862 |")
+    )
+    assert missing_order_rows(pine_text, without_862) == [862]

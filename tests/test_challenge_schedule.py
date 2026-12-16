@@ -121,6 +121,21 @@ def test_schedule_schema_rejects_non_decimal_money_string():
         jsonschema.validate(config, schema)
 
 
+def test_recompute_schedule_module_documents_its_limits():
+    # I3 (review finding): the only warning about unrounded chaining lived
+    # in recompute_level's docstring, cited the wrong match count ("6 of
+    # 30" — the real figure under rounded chaining is 5 of 30), had no
+    # docstring on recompute_schedule itself, and said nothing about
+    # lot_size being a display reference rather than a real order volume.
+    import recompute_schedule as mod
+    module_doc = mod.__doc__ or ""
+    schedule_doc = mod.recompute_schedule.__doc__ or ""
+    assert "6 of the observed 30" not in (mod.recompute_level.__doc__ or "")
+    assert "5 of the observed 30" in (mod.recompute_level.__doc__ or "")
+    assert "reproduction" in module_doc or "reproduction" in schedule_doc
+    assert "lot_size" in module_doc or "lot_size" in schedule_doc
+
+
 def test_schedule_schema_rejects_malformed_risk_percent():
     import jsonschema
     with open(os.path.join(ROOT, "config/schema/challenge_schedule.schema.json")) as f:
